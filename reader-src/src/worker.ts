@@ -13,7 +13,7 @@
 //   { type: 'loading', done, total }      files unpacked and checked so far
 //   { type: 'ready', version }
 //   { type: 'progress', id, progress }    see HomrProgress; a symbol is sent as { rhythm, pitch, position, lift }
-//   { type: 'result', id, musicXml, lastTimes, seconds }
+//   { type: 'result', id, staffs, lastTimes, seconds }   see HomrResult
 //   { type: 'error', id?, message, kind }  kind: 'no-music' (no staff found), 'files' (a file is damaged), 'failed'
 import { type HomrModels, type HomrProgress, NoStaffDetectedError, readSheetMusic } from './homr';
 import type { CV, Image } from './image';
@@ -141,7 +141,7 @@ self.onmessage = (e) => {
           inheritedTimes: m.inheritedTimes ?? null,
           onProgress: (p) => post({ type: 'progress', id: m.id, progress: progressOut(p) }),
         });
-        post({ type: 'result', id: m.id, musicXml: result.musicXml, lastTimes: result.lastTimes, seconds: Math.round((performance.now() - started) / 100) / 10 });
+        post({ type: 'result', id: m.id, staffs: result.staffs, lastTimes: result.lastTimes, seconds: Math.round((performance.now() - started) / 100) / 10 });
       } catch (err) {
         post({ type: 'error', id: m.id, message: String((err as Error).message ?? err), kind: err instanceof NoStaffDetectedError ? 'no-music' : 'failed' });
       }

@@ -7,11 +7,12 @@ import { NumberReader } from './numberRecognition';
 import { loadAndPreprocessPredictions } from './pipeline';
 import type { OnnxModel } from './segnet';
 import { detectSingleStaffs } from './singleStaffs';
-import { parseStaffs, planStaffs } from './staffParsing';
+import { cleanUpVoice, parseStaffImage } from './staffParsing';
+import { StaffRegions } from './staffRegions';
 import { groupStaffsWithModels } from './staffRelations';
 import { repairSystemsOfPage } from './systemRepair';
 import { Staff2Score, parseStaffTromr } from './transformer';
-import type { EncodedSymbol } from './vocabulary';
+import { EncodedSymbol } from './vocabulary';
 
 export { NoStaffDetectedError } from './singleStaffs';
 
@@ -37,10 +38,12 @@ export type HomrProgress =
   | { phase: 'read'; staff: number; staffs: number; step: number; symbol: EncodedSymbol | null }
   | { phase: 'write' };
 
+export interface HomrStaff { system: number; grand: boolean; /** x0, y0, x1, y1 in the photo */ box: number[]; /** this staff alone, '' when nothing was read */ musicXml: string }
+
 export interface HomrResult {
-  musicXml: string;
-  voices: EncodedSymbol[][];
-  /** The last time signature of each part, to pass on to the next page. */
+  /** The staffs of the page from top to bottom; system is homr's grouping. */
+  staffs: HomrStaff[];
+  /** The time signature the page ends with, to pass on to the next page. */
   lastTimes: (TimeSignature | null)[];
 }
 
@@ -59,15 +62,26 @@ export async function readSheetMusic(cv: CV, models: HomrModels, photo: Image, o
   report({ phase: 'staffs' });
   const { staffs } = detectSingleStaffs(predictions);
   const rows = repairSystemsOfPage(await groupStaffsWithModels(models.pieces, models.relations, predictions, staffs));
+  // notes2midi: every staff is read and written on its own, so that the page can group staves (and regroup them
+  // by hand) after the reading. homr joins them here, and takes a page apart when its systems differ.
   const transformer = new Staff2Score(models.encoder, models.decoder);
-  const total = planStaffs(rows).jobs.length;
-  let staff = -1;
-  const voices = await parseStaffs(rows, predictions.preprocessed, (image, s) => {
-    staff++;
-    const current = staff;
-    return parseStaffTromr(transformer, image, s.isGrandstaff, (step, symbol) => report({ phase: 'read', staff: current, staffs: total, step, symbol }));
-  }, new NumberReader(models.numbers), toInputImage);
+  const total = rows.reduce((n, r) => n + r.staffs.length, 0);
+  const regions = new StaffRegions(rows), numbers = new NumberReader(models.numbers);
+  const out: HomrStaff[] = [];
+  let staff = 0, time: TimeSignature | null = options.inheritedTimes?.find((t) => t) ?? null;
+  for (const [system, row] of rows.entries()) {
+    let next: TimeSignature | null = null;
+    for (const [voice, s] of row.staffs.entries()) {
+      const current = staff++;
+      const symbols = await parseStaffImage({ staffIndex: system, voice, staff: s }, predictions.preprocessed, regions, (image, st) => parseStaffTromr(transformer, image, st.isGrandstaff, (step, symbol) => report({ phase: 'read', staff: current, staffs: total, step, symbol })), numbers, toInputImage);
+      const box = [toInputImage([s.minX, s.minY]), toInputImage([s.maxX, s.maxY])].flat().map(Math.round);
+      if (!symbols.length) { out.push({ system, grand: s.isGrandstaff, box, musicXml: '' }); continue; }
+      const root = generateXml(options.xml ?? {}, [[...cleanUpVoice(symbols), new EncodedSymbol('newline')]], '', [time]);
+      next ??= lastTimeSignatures(root).find((t) => t) ?? null;
+      out.push({ system, grand: s.isGrandstaff, box, musicXml: serialize(root) });
+    }
+    time = next ?? time;
+  }
   report({ phase: 'write' });
-  const root = generateXml(options.xml ?? {}, voices, '', options.inheritedTimes ?? null);
-  return { musicXml: `<?xml version='1.0' encoding='utf-8'?>\n${serialize(root)}`, voices, lastTimes: lastTimeSignatures(root) };
+  return { staffs: out, lastTimes: [time] };
 }

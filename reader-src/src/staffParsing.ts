@@ -244,7 +244,7 @@ function measureRestsLike(symbols: EncodedSymbol[], isGrandstaff: boolean, clefs
   return result;
 }
 
-const cleanUpVoice = (symbols: EncodedSymbol[]) => restoreUnmarkedTriplets(removeDuplicatedSymbols(symbols));
+export const cleanUpVoice = (symbols: EncodedSymbol[]) => restoreUnmarkedTriplets(removeDuplicatedSymbols(symbols));
 
 /** parse_staffs: reads every staff in voice order and joins each voice across the systems of the page. */
 export async function parseStaffs(rows: MultiStaff[], page: Image, readTokens: StaffTokenReader, numbers: NumberReader | null, pageToInputImage: PointMapping = identity, onStaff?: (done: number, total: number) => void): Promise<EncodedSymbol[][]> {

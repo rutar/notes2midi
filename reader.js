@@ -28,9 +28,8 @@ export function start(onStep = () => {}) {
     const files = {}, jobs = []; let done = 0;
     for (const f of man.files) { files[f.name] = { parts: [], sha256: f.sha256, gzip: f.gzip }; f.parts.forEach((p, i) => jobs.push([f.name, i, p])); }
     await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = jobs.shift());) { files[j[0]].parts[j[1]] = await part(c, BASE + j[2].path, j[2].size); onStep({ phase: 'download', done: done += j[2].size, total: man.download }); } }));
-    const w = files['homr-worker.js']; delete files['homr-worker.js'];
-    const src = await new Response(new Blob(w.parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    delete files['homr-worker.js']; // replaced by reader-worker.js, which returns every staff separately
+    worker = new Worker(new URL('reader-worker.js', import.meta.url));
     await new Promise((ok, no) => {
       worker.onmessage = ({ data: d }) => { if (d.type === 'loading') onStep({ phase: 'load', ...d }); else if (d.type === 'ready') ok(); else if (d.type === 'error') no(Object.assign(new Error(d.message), { kind: d.kind })); };
       worker.onerror = (e) => no(new Error(e.message || 'worker'));
@@ -39,7 +38,7 @@ export function start(onStep = () => {}) {
   })().catch(async (e) => { starting = null; worker?.terminate(); worker = null; if (e.kind === 'files' && 'caches' in self) await caches.delete(STORE); throw e; });
 }
 export function stop() { worker?.terminate(); worker = null; starting = null; }
-/** image: ImageData. Resolves to {musicXml, lastTimes, seconds}. */
+/** image: ImageData. Resolves to {staffs, lastTimes, seconds}. */
 export function read(image, inheritedTimes, onProgress) {
   const id = ++seq;
   return new Promise((ok, no) => {
